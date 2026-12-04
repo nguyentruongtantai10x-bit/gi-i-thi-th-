@@ -168,6 +168,18 @@ def student_only(auth=Depends(current_user)):
     return user
 
 
+def class_out(c):
+    return {"id": c.id, "code": c.code, "name": c.name, "teacher_id": c.teacher_id}
+
+
+def student_out(s):
+    return {"id": s.id, "mssv": s.mssv, "name": s.name, "email": s.email, "dob": s.dob, "class_id": s.class_id}
+
+
+def teacher_out(t):
+    return {"id": t.id, "msgv": t.msgv, "name": t.name, "email": t.email}
+
+
 @app.on_event("startup")
 def startup():
     SQLModel.metadata.create_all(engine)
@@ -198,12 +210,12 @@ def login(data: LoginIn, response: Response, db: Session = Depends(get_db)):
     if teacher and verify_password(data.password, teacher.password_hash):
         token = create_token({"sub": str(teacher.id), "type": "teacher"})
         response.set_cookie("access_token", token, httponly=True, samesite="lax")
-        return {"access_token": token, "token_type": "bearer", "user_type": "teacher"}
+        return {"message": "Dang nhap thanh cong", "user_type": "teacher"}
     student = db.exec(select(Student).where(Student.mssv == data.username)).first()
     if student and verify_password(data.password, student.password_hash):
         token = create_token({"sub": str(student.id), "type": "student"})
         response.set_cookie("access_token", token, httponly=True, samesite="lax")
-        return {"access_token": token, "token_type": "bearer", "user_type": "student"}
+        return {"message": "Dang nhap thanh cong", "user_type": "student"}
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Sai tai khoan hoac mat khau")
 
 
@@ -236,7 +248,7 @@ def change_password(data: PasswordChange, auth=Depends(current_user), db: Sessio
 
 @app.get("/classes")
 def list_classes(user: Teacher = Depends(teacher_only), db: Session = Depends(get_db)):
-    return db.exec(select(Class).where(Class.teacher_id == user.id)).all()
+    return [class_out(c) for c in db.exec(select(Class).where(Class.teacher_id == user.id)).all()]
 
 
 @app.post("/classes")
@@ -247,7 +259,7 @@ def create_class(data: ClassIn, user: Teacher = Depends(teacher_only), db: Sessi
     db.add(item)
     db.commit()
     db.refresh(item)
-    return item
+    return class_out(item)
 
 
 @app.put("/classes/{class_id}")
@@ -258,7 +270,7 @@ def update_class(class_id: int, data: ClassNameIn, user: Teacher = Depends(teach
     item.name = data.name
     db.add(item)
     db.commit()
-    return item
+    return class_out(item)
 
 
 @app.delete("/classes/{class_id}")
@@ -281,7 +293,7 @@ def list_students(class_id: int, search: Optional[str] = None, user: Teacher = D
     query = select(Student).where(Student.class_id == class_id)
     if search:
         query = query.where((Student.mssv.contains(search)) | (Student.name.contains(search)))
-    return db.exec(query).all()
+    return [student_out(s) for s in db.exec(query).all()]
 
 
 @app.post("/classes/{class_id}/students")
@@ -296,7 +308,7 @@ def add_student(class_id: int, data: StudentIn, user: Teacher = Depends(teacher_
     db.add(student)
     db.commit()
     db.refresh(student)
-    return student
+    return student_out(student)
 
 
 @app.put("/students/{student_id}")
@@ -313,7 +325,7 @@ def update_student(student_id: int, data: StudentUpdate, user: Teacher = Depends
         student.dob = data.dob
     db.add(student)
     db.commit()
-    return student
+    return student_out(student)
 
 
 @app.post("/students/{student_id}/transfer")
@@ -328,7 +340,7 @@ def transfer_student(student_id: int, data: TransferIn, user: Teacher = Depends(
     student.class_id = data.class_id
     db.add(student)
     db.commit()
-    return student
+    return student_out(student)
 
 
 @app.post("/students/{student_id}/reset-password")
@@ -358,7 +370,7 @@ def delete_student(student_id: int, user: Teacher = Depends(teacher_only), db: S
 def my_class(user: Student = Depends(student_only), db: Session = Depends(get_db)):
     class_obj = db.get(Class, user.class_id)
     teacher = db.get(Teacher, class_obj.teacher_id) if class_obj else None
-    return {"class": class_obj, "teacher": teacher}
+    return {"class": class_out(class_obj) if class_obj else None, "teacher": teacher_out(teacher) if teacher else None}
 
 
 @app.get("/students/me/classmates")
